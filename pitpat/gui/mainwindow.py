@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from ..controller import (
     CONNECTED, CONNECTING, FAILED, RECONNECTING, STATE_LABELS, View, fmt_duration,
 )
+from .. import history as h
 from ..plans import DISTANCE, fmt_amount
 from ..protocol import State
 from . import theme
@@ -172,6 +173,17 @@ class MainWindow(QMainWindow):
             "cool", "The treadmill is cooling down", "Starting is locked until the rest is over.")
         self.away_banner, self.away_time = _banner(
             "away", "You're off the belt", "Pausing if you don't step back on.")
+        self.lube_banner, _unused = _banner("lube", "Time to lubricate the belt", "")
+        self.lube_detail = self.lube_banner.findChildren(QLabel)[1]
+        self.lube_dismiss = make_button("Dismiss")
+        self.lube_dismiss.setToolTip("Keep going. You'll be reminded again when the next workout starts.")
+        self.lube_dismiss.clicked.connect(backend.dismiss_lube)
+        self.lube_done = make_button("I've lubricated it", kind="accent")
+        self.lube_done.setToolTip("Start counting again from zero.")
+        self.lube_done.clicked.connect(backend.reset_lube)
+        self.lube_banner.layout().addWidget(self.lube_dismiss)
+        self.lube_banner.layout().addWidget(self.lube_done)
+        alerts_layout.addWidget(self.lube_banner)
         alerts_layout.addWidget(self.cool_banner)
         alerts_layout.addWidget(self.away_banner)
         root.addWidget(alerts)
@@ -627,6 +639,12 @@ class MainWindow(QMainWindow):
         self.cool_banner.setVisible(cooling)
         if cooling:
             set_text(self.cool_time, fmt_duration(view.rest_left))
+        self.lube_banner.setVisible(view.lube_alert)
+        if view.lube_alert:
+            unit = h.distance_unit(view.imperial)
+            set_text(self.lube_detail, f"{h.distance(view.lube_metres, view.imperial):.0f} {unit} since it was last "
+                                       f"lubricated (reminder every {h.distance(view.lube_every_metres, view.imperial):.0f} "
+                                       f"{unit}). You can keep going.")
         away = running and view.off_belt_pause and view.on_belt is False and view.off_belt_for is not None
         self.away_banner.setVisible(bool(away))
         if away:

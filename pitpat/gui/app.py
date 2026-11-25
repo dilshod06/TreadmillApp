@@ -67,7 +67,7 @@ class PitPatGui(QObject):
     def on_notify(self, message: str, severity: str, title: str) -> None:
         self.window.show_message(f"{title}: {message}" if title else message)
         # The status bar is easy to miss, so a rest or off-belt pause is also announced when the window is open.
-        pause_notice = title in ("Treadmill needs to cool down", "Treadmill paused")
+        pause_notice = title in ("Treadmill needs to cool down", "Treadmill paused", "Time to lubricate the belt")
         if self.tray and (pause_notice or (not self.window.isVisible() and severity != "information")):
             self.tray.message(title or "PitPat", message, severity)
 

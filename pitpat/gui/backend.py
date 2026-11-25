@@ -72,6 +72,15 @@ class Backend(QObject):
     def set_rest(self, enabled=None, after_minutes=None, rest_minutes=None) -> None:
         self.runner.call(self.controller.set_rest, enabled, after_minutes, rest_minutes)
 
+    def set_lube(self, enabled=None, every_metres=None) -> None:
+        self.runner.call(self.controller.set_lube, enabled, every_metres)
+
+    def dismiss_lube(self) -> None:
+        self.runner.call(self.controller.dismiss_lube)
+
+    def reset_lube(self) -> None:
+        self.runner.call(self.controller.reset_lube)
+
     def go_preset(self, n: int) -> None:
         self.runner.call(self.controller.go_preset, n)
 

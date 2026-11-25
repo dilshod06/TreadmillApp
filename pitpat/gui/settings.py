@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .. import history as h
 from ..controller import (
     MAX_OFF_BELT_SECONDS, MAX_REST, MAX_REST_AFTER, MIN_OFF_BELT_SECONDS, MIN_REST, MIN_REST_AFTER, View,
     detail_rows, fmt_duration,
@@ -63,6 +64,7 @@ class SettingsPage(QWidget):
 
     def __init__(self, backend: Backend):
         super().__init__()
+        self.backend = backend
         self.setObjectName("page")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -142,6 +144,45 @@ class SettingsPage(QWidget):
             self.rest_limit,
         ), *self.rest_rows, meter)
 
+        self.lube = Switch()
+        self.lube.toggled.connect(lambda on: backend.set_lube(enabled=on))
+        self.lube_every = _spin(1, 10000)
+        self.lube_every.setFixedWidth(96)
+        self.lube_every.valueChanged.connect(self._lube_every_changed)
+        self.lube_unit = label("mi", muted=True)
+        every_box = QWidget()
+        every_layout = QHBoxLayout(every_box)
+        every_layout.setContentsMargins(0, 0, 0, 0)
+        every_layout.setSpacing(8)
+        every_layout.addWidget(self.lube_every)
+        every_layout.addWidget(self.lube_unit)
+        self.lube_rows = [_row("Remind me every", "", every_box, indent=True)]
+        lube_meter = QWidget()
+        lube_layout = QVBoxLayout(lube_meter)
+        lube_layout.setContentsMargins(16, 12, 16, 14)
+        lube_layout.setSpacing(8)
+        lube_numbers = QHBoxLayout()
+        self.lube_status = label("Since the belt was last lubricated", muted=True)
+        self.lube_amount = QLabel()
+        self.lube_amount.setStyleSheet("font-weight: 600;")
+        lube_numbers.addWidget(self.lube_status, 1)
+        lube_numbers.addWidget(self.lube_amount)
+        lube_layout.addLayout(lube_numbers)
+        self.lube_bar = QProgressBar()
+        self.lube_bar.setRange(0, 1000)
+        self.lube_bar.setTextVisible(False)
+        lube_layout.addWidget(self.lube_bar)
+        self.lube_reset = make_button("I lubricated it, start counting again")
+        self.lube_reset.clicked.connect(backend.reset_lube)
+        lube_layout.addWidget(self.lube_reset, 0, Qt.AlignmentFlag.AlignLeft)
+        self.lube_rows.append(lube_meter)
+        group("Belt lubrication", _row(
+            "Remind me to lubricate the belt",
+            "Optional. Counts the distance the belt runs from now. At the limit you get a warning you can "
+            "dismiss and keep going; it comes back each time a workout starts, until you reset the count.",
+            self.lube,
+        ), *self.lube_rows)
+
         self.autostart = Switch()
         self.autostart.setChecked(self._autostart_enabled())
         self.autostart.toggled.connect(self._set_autostart)
@@ -171,6 +212,10 @@ class SettingsPage(QWidget):
         layout.addWidget(self.details)
         layout.addStretch(1)
         self.view: Optional[View] = None
+
+    def _lube_every_changed(self, n: int) -> None:
+        imperial = self.view.imperial if self.view is not None else True
+        self.backend.set_lube(every_metres=n * (h.METRES_PER_MILE if imperial else 1000.0))
 
     # --- Start with Windows ---------------------------------------------------------------
 
@@ -238,6 +283,15 @@ class SettingsPage(QWidget):
             set_text(self.rest_status, "Run time since its last rest")
             set_text(self.rest_time, f"{fmt_duration(view.run_seconds)} of {fmt_duration(view.rest_after_seconds)}")
             self.rest_bar.setValue(round(min(1.0, view.run_seconds / view.rest_after_seconds) * 1000))
+        imperial, unit = view.imperial, h.distance_unit(view.imperial)
+        self._sync(self.lube, view.lube_reminder)
+        self._sync(self.lube_every, round(h.distance(view.lube_every_metres, imperial)))
+        set_text(self.lube_unit, unit)
+        for row in self.lube_rows:
+            row.setEnabled(view.lube_reminder)
+        set_text(self.lube_amount, f"{h.distance(view.lube_metres, imperial):.1f} of "
+                                   f"{h.distance(view.lube_every_metres, imperial):.0f} {unit}")
+        self.lube_bar.setValue(round(min(1.0, view.lube_metres / view.lube_every_metres) * 1000))
         set_text(self.treadmill_hint, view.address or "None chosen yet")
         if self.details.isVisible():
             self._fill_details(view)

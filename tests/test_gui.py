@@ -784,3 +784,37 @@ def test_history_lists_each_workout_with_its_plan_and_time(make_gui):
     cells = [[page.list_table.item(r, c).text() for c in range(5)] for r in range(2)]
     assert cells[0][1:] == ["No plan", "25:00", "1.00 mi", "0.0"] and cells[0][0].endswith("6:10 PM")  # Newest first
     assert cells[1][1:] == ["2 Up and Down", "59:29", "2.00 mi", "20.0"] and cells[1][0].endswith("7:30 AM")
+
+
+def test_lubrication_reminder_is_set_on_the_settings_page_and_warns_in_the_window(make_gui):
+    gui = make_gui(Config(address="AA:BB"))
+    window, settings = gui.window, gui.window.settings
+    t = connect(gui)
+    assert not settings.lube.isChecked() and not settings.lube_every.isEnabled() and window.lube_banner.isHidden()
+
+    settings.lube.setChecked(True)  # Optional: off until the person turns it on
+    wait_for(lambda: window.view.lube_reminder and settings.lube_every.isEnabled())
+    assert settings.lube_every.value() == 100 and settings.lube_unit.text() == "mi"
+    settings.lube_every.setValue(2)
+    wait_for(lambda: round(window.view.lube_every_metres) == round(2 * MILE_M))
+    assert Config.load().lube_reminder and round(Config.load().lube_every_metres) == round(2 * MILE_M)
+
+    walk(gui, t, 2.0, distance=0, incline=0, max_incline=12)
+    walk(gui, t, 2.0, distance=round(3 * MILE_M), incline=0, max_incline=12)  # Past the limit mid-workout
+    wait_for(lambda: not window.lube_banner.isHidden())
+    assert "3 mi since it was last lubricated" in window.lube_detail.text()
+    assert "3.0 of 2 mi" in settings.lube_amount.text()
+    window.modes.setCurrentIndex(2)  # The warning is on every page
+    assert not window.lube_banner.isHidden()
+
+    window.lube_dismiss.click()  # Keep going
+    wait_for(lambda: window.lube_banner.isHidden())
+    assert window.view.lube_metres > 0  # Still counting
+
+    window.update_view(replace(window.view, lube_alert=True))  # Due again
+    window.lube_done.click()  # The belt has been lubricated
+    wait_for(lambda: window.view.lube_metres == 0 and window.lube_banner.isHidden())
+    assert "0.0 of 2 mi" in settings.lube_amount.text() and Config.load().lube_metres == 0
+
+    settings.lube_reset.click()  # The button on the Settings page does the same
+    wait_for(lambda: window.view.lube_metres == 0)

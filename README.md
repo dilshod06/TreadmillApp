@@ -132,6 +132,20 @@ told it needs to cool down, and the app won't start it again until it has rested
 - The running time is counted by the app while it is open, so quitting it forgets the
   count. Untick the setting to turn the limit off.
 
+### Belt lubrication reminder
+
+Optional, and off until you turn it on under **Settings → Belt lubrication**. Type how far
+the belt may run between lubrications (in miles, or km on a metric treadmill; the manual
+for your model says how often). The app then adds up the distance the belt runs, counting
+from the moment you switch it on.
+
+- At the limit you get a warning in the window and the tray. **Dismiss** it and carry on
+  with your workout; it comes back every time a workout starts, until you lubricate the belt.
+- After lubricating, press **I've lubricated it** on the warning (or on the Settings page)
+  and the count starts again from zero.
+- The count is kept between runs of the app. While the reminder is off nothing is counted,
+  so if you turn it back on later, press the reset button to start from a clean zero.
+
 ### Floors and workout history
 
 **Floors climbed** shows live next to the distance, and on the plan screen. It is the
@@ -143,7 +157,8 @@ Every workout is saved to the **History** tab, by day. A workout runs from when 
 first moves until the treadmill stops, whether you pressed Stop, a plan finished, or you
 used the remote. Pausing doesn't end it, and neither does a stop you carry on from within
 three minutes (the treadmill sometimes reports a pause as a stop, and picks up its
-counters again). Quitting or losing the connection saves
+counters again). If it carries on from the same counters after a longer pause, up to an
+hour, the app takes that workout back and adds to it instead of saving a second one. Quitting or losing the connection saves
 what was done so far. Under about 0.01 mile isn't saved. Pick **This week**, **Last
 week**, **Last 4 weeks** or **Pick dates** to see distance, floors, workouts and time, a
 chart per day (per week for long ranges), a week-by-week table and the daily records.
@@ -152,7 +167,7 @@ run Monday to Sunday, and distance is in the treadmill's own units.
 
 ### Settings page
 
-Incline, stepping off, rest, starting with Windows and choosing a treadmill are all here,
+Incline, stepping off, rest, belt lubrication, starting with Windows and choosing a treadmill are all here,
 and the treadmill's details under **Details**. The tray menu has **Settings…** to open it.
 
 It shares its saved treadmill and presets with the terminal app, but run only one

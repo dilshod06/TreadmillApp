@@ -42,6 +42,11 @@ class Config:
     rest_limit: bool = True
     rest_after_minutes: float = 120.0
     rest_minutes: float = 15.0
+    # An optional reminder to lubricate the belt. Distance is added up while it is on, from the
+    # last time the person said they had lubricated it (or from when they turned it on).
+    lube_reminder: bool = False
+    lube_every_metres: float = 160934.4  # 100 miles
+    lube_metres: float = 0.0
     # The units of the treadmill last seen, for showing the saved history in miles or kilometres.
     imperial: bool = True
 

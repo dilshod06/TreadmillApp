@@ -282,6 +282,53 @@ async def test_a_stop_the_treadmill_carries_on_from_is_one_workout():
     assert w.floors == pytest.approx(2000 / MILE * 4 * 5.28, abs=0.05)
 
 
+async def test_a_long_pause_the_session_carries_on_from_is_still_one_workout():
+    # Paused past the time a stop takes to count as the end, then resumed with the same counters.
+    c, t = await connected()
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0, incline=4, max_incline=12)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=1000, duration_ms=400_000, incline=4, max_incline=12)
+    stop_for_good(c, t, distance=1000, duration_ms=400_000)
+    assert [w.metres for w in saved()] == [1000]  # Saved when the stop had lasted long enough
+
+    c.now += 60
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=1000, duration_ms=400_000, incline=4, max_incline=12)
+    assert c.view().workouts == ()  # Taken back into the workout in progress
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=2000, duration_ms=800_000, incline=4, max_incline=12)
+    stop_for_good(c, t, distance=2000, duration_ms=800_000)
+
+    (w,) = saved()
+    assert w.start == "2026-11-17T09:30:15"
+    assert w.metres == 2000 and w.seconds == 800  # Not 1000 + 2000
+    assert w.floors == pytest.approx(2000 / MILE * 4 * 5.28, abs=0.05)
+    assert c.view().workouts == (w,)
+
+
+async def test_a_new_session_right_after_a_stop_is_a_separate_workout():
+    c, t = await connected()
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=2000, duration_ms=800_000)
+    stop_for_good(c, t, distance=2000, duration_ms=800_000)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0)  # Counters start over
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=500, duration_ms=200_000)
+    stop_for_good(c, t, distance=500, duration_ms=200_000)
+    assert [w.metres for w in saved()] == [2000, 500]
+
+
+async def test_a_session_picked_up_much_later_is_a_separate_workout_of_only_what_is_new():
+    c, t = await connected()
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=2000, duration_ms=800_000)
+    stop_for_good(c, t, distance=2000, duration_ms=800_000)
+    c.now += 7200
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=2000, duration_ms=800_000)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=2500, duration_ms=1_000_000)
+    stop_for_good(c, t, distance=2500, duration_ms=1_000_000)
+    first, second = saved()
+    assert first.metres == 2000
+    assert second.metres == 500 and second.seconds == 200  # Not the whole 2500 again
+    assert second.start == "2026-11-17T09:30:15"
+
+
 async def test_a_new_session_after_a_long_stop_is_a_new_workout():
     c, t = await connected()
     t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0)

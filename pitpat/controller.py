@@ -37,6 +37,10 @@ MIN_REST, MAX_REST = 1.0, 120.0
 # Status arrives about twice a second; a longer gap (a dropped connection) isn't counted as either.
 MAX_TICK = 5.0
 WORKOUT_END_AFTER = 180.0  # Seconds stopped before a workout counts as over
+RESUME_WITHIN = 3600.0  # A workout saved at a stop is picked up again if the same session carries on this soon
+# The range for "lubricate every N miles (or km)", in metres: 1 to 10,000 miles.
+MIN_LUBE_METRES, MAX_LUBE_METRES = 1609.344, 10_000 * 1609.344
+LUBE_SAVE_EVERY = 500.0  # Metres added up before the lubrication count is written to disk
 
 STATE_LABELS = {
     State.STARTING: "STARTING",
@@ -87,6 +91,10 @@ class View:
     floors: float = 0.0  # Climbed so far in this workout
     workouts: tuple[Workout, ...] = ()  # Saved workouts, oldest first
     imperial: bool = True  # Whether to show the history in miles
+    lube_reminder: bool = False
+    lube_every_metres: float = 160934.4
+    lube_metres: float = 0.0  # Run since the belt was last lubricated, while the reminder has been on
+    lube_alert: bool = False  # Due, and not dismissed for this workout: the warning is showing
 
 
 def detail_rows(view: View) -> list[tuple[str, str]]:
@@ -154,7 +162,11 @@ class Controller:
         self.wall: Callable[[], datetime] = datetime.now
         self.history = History.load()
         self.workouts: tuple[Workout, ...] = tuple(self.history.workouts)
+        self.wk_resume: Optional[tuple[tuple[float, float], Workout, float]] = None
+        self.wk_carried: Optional[tuple[float, float]] = None  # Counters already saved in an earlier workout
         self._reset_workout()
+        self.lube_dismissed = False  # Set aside until the next workout starts
+        self.lube_unsaved = 0.0
         self.resume_speed: Optional[float] = None
         self.unconfirmed_steps: Optional[int] = None
         self.conn_state = IDLE
@@ -206,6 +218,10 @@ class Controller:
             floors=self.wk_floors,
             workouts=self.workouts,
             imperial=self.config.imperial,
+            lube_reminder=self.config.lube_reminder,
+            lube_every_metres=self._lube_every(),
+            lube_metres=self.config.lube_metres,
+            lube_alert=self._lube_due() and not self.lube_dismissed,
         )
 
     def notify(self, message: str, severity: str = "information", title: str = "") -> None:
@@ -282,7 +298,7 @@ class Controller:
         self.goal = None
         self._clear_incline_goal()
         self._reset_presence()
-        self._finish_workout()
+        self._finish_workout(resumable=True)  # A brief drop: the treadmill may carry on from the same counters
         self.last_tick = None  # The time we were out of touch counts as neither running nor rest
         if self.run:  # The treadmill's counters can't be trusted across a reconnect
             self.run = None
@@ -501,33 +517,66 @@ class Controller:
             if self.wk_stopped_at is None:
                 self.wk_stopped_at = self.clock()
             elif self.clock() - self.wk_stopped_at >= WORKOUT_END_AFTER:
-                self._finish_workout()
+                self._finish_workout(resumable=True)
             return
         self.wk_stopped_at = None
         if self.run and not self.wk_plan:  # Named here, once the belt moves, not when the plan was chosen:
             self.wk_plan = self.run.plan.name  # the workout before it may still be waiting to be saved
+        if last is None and self._resume_workout(here):
+            last = self.wk_last
         if last is None:  # Joining a session already under way counts what it has done so far
-            self.wk_metres, self.wk_seconds = here
+            base, self.wk_carried = self.wk_carried or (0.0, 0.0), None
+            self.wk_metres, self.wk_seconds = here[0] - base[0], here[1] - base[1]
             self.wk_started = self.wall()
+            self._lube_workout_started()
+            self._count_lube(self.wk_metres)
         else:
             delta = here[0] - last[0]
+            self._count_lube(delta)
             self.wk_metres += delta
             self.wk_seconds += here[1] - last[1]
             if s.state == State.RUNNING:
                 self.wk_floors += delta / METRES_PER_MILE * s.incline * FLOORS_PER_MILE_PER_PERCENT
         self.wk_last = here
 
-    def _finish_workout(self) -> None:
-        """Saves the workout in progress to the history, if it went anywhere, and starts afresh."""
-        metres, seconds, floors, started, plan = (
-            self.wk_metres, self.wk_seconds, self.wk_floors, self.wk_started, self.wk_plan)
+    def _resume_workout(self, here: tuple[float, float]) -> bool:
+        """Takes back the workout saved at a long stop if the treadmill carries on from where it was.
+
+        A pause can last longer than WORKOUT_END_AFTER and the treadmill still resumes the same
+        session with the same counters. A new session starts them from zero instead."""
+        resume, self.wk_resume = self.wk_resume, None
+        if resume is None:
+            return False
+        counters, workout, stopped_at = resume
+        if here[0] < counters[0] or here[1] < counters[1]:
+            return False  # The counters started over: a new session
+        if (self.clock() - stopped_at > RESUME_WITHIN or not self.history.workouts
+                or self.history.workouts[-1] != workout):
+            self.wk_carried = counters  # The same session, too long after to be the same workout: count only what's new
+            return False
+        self.history.workouts.pop()  # It is saved again, with the rest, when the workout ends
+        self.workouts = tuple(self.history.workouts)
+        self.wk_metres, self.wk_seconds, self.wk_floors = workout.metres, workout.seconds, workout.floors
+        self.wk_started, self.wk_plan, self.wk_last = workout.began, workout.plan or self.wk_plan, counters
+        return True
+
+    def _finish_workout(self, resumable: bool = False) -> None:
+        """Saves the workout in progress to the history, if it went anywhere, and starts afresh.
+
+        resumable: it ended because the treadmill stopped for a while, so it may yet carry on."""
+        self._save_lube()
+        metres, seconds, floors, started, plan, counters = (
+            self.wk_metres, self.wk_seconds, self.wk_floors, self.wk_started, self.wk_plan, self.wk_last)
         self._reset_workout()
+        self.wk_resume = None
         if started is None or metres < MIN_METRES:
             return
         workout = Workout(started.date().isoformat(), started.isoformat(timespec="seconds"),
                           round(metres, 1), round(floors, 2), round(seconds), plan)  # As they will read back
         try:
             self.history.add(workout)
+            if resumable and counters is not None:
+                self.wk_resume = (counters, workout, self.clock())
         except OSError as e:
             log.warning("Couldn't save the workout: %s", e)
             self.notify(f"Couldn't save this workout: {e}", "error", "History")
@@ -535,6 +584,88 @@ class Controller:
         imperial = self.config.imperial
         self.notify(f"{distance(metres, imperial):.2f} {distance_unit(imperial)} and {floors:.1f} floors "
                     "added to today.", title="Workout saved")
+        self._changed()
+
+    # --- Lubricating ---------------------------------------------------------------
+    # Optional. While it is on, the distance the belt runs is added up. At the limit the
+    # person is warned; they can dismiss it and carry on, and it comes back each time a
+    # workout starts, until they say they have lubricated the belt and the count restarts.
+
+    def _lube_every(self) -> float:
+        try:
+            metres = float(self.config.lube_every_metres)
+        except (TypeError, ValueError):
+            metres = 160934.4
+        return min(max(metres, MIN_LUBE_METRES), MAX_LUBE_METRES)
+
+    def _lube_due(self) -> bool:
+        return self.config.lube_reminder and self.config.lube_metres >= self._lube_every()
+
+    def _lube_message(self) -> str:
+        imperial, unit = self.config.imperial, distance_unit(self.config.imperial)
+        return (f"The belt has run {distance(self.config.lube_metres, imperial):.0f} {unit} since it was last "
+                f"lubricated (you asked to be reminded every {distance(self._lube_every(), imperial):.0f} {unit}).")
+
+    def _lube_warn(self) -> None:
+        self.notify(self._lube_message(), "warning", "Time to lubricate the belt")
+
+    def _lube_workout_started(self) -> None:
+        if self._lube_due():  # Every workout starts with the reminder until the belt has been done
+            self.lube_dismissed = False
+            self._lube_warn()
+
+    def _count_lube(self, metres: float) -> None:
+        if not self.config.lube_reminder or metres <= 0:
+            return
+        before = self.config.lube_metres
+        self.config.lube_metres = before + metres
+        self.lube_unsaved += metres
+        if before < self._lube_every() <= self.config.lube_metres:  # It has just got there
+            self.lube_dismissed = False
+            self._lube_warn()
+            self._save_lube()
+        elif self.lube_unsaved >= LUBE_SAVE_EVERY:
+            self._save_lube()
+
+    def _save_lube(self) -> None:
+        if not self.lube_unsaved:
+            return
+        self.lube_unsaved = 0.0
+        try:
+            self.config.save()
+        except OSError as e:
+            log.warning("Couldn't save the lubrication count: %s", e)
+
+    def set_lube(self, enabled: Optional[bool] = None, every_metres: Optional[float] = None) -> None:
+        """Turns the reminder on or off, and sets how far the belt may run between lubrications."""
+        if enabled is not None:
+            self.config.lube_reminder = enabled
+        if every_metres is not None:
+            self.config.lube_every_metres = min(max(float(every_metres), MIN_LUBE_METRES), MAX_LUBE_METRES)
+        self.lube_unsaved = 0.0
+        self.config.save()
+        if enabled:
+            imperial, unit = self.config.imperial, distance_unit(self.config.imperial)
+            self.notify(f"You'll be reminded to lubricate the belt every "
+                        f"{distance(self._lube_every(), imperial):.0f} {unit}, counting from now.")
+        elif enabled is False:
+            self.notify("The lubrication reminder is off.")
+        if self._lube_due():
+            self.lube_dismissed = False
+        self._changed()
+
+    def dismiss_lube(self) -> None:
+        """Hides the warning for this workout; it returns when the next one starts."""
+        self.lube_dismissed = True
+        self._changed()
+
+    def reset_lube(self) -> None:
+        """The belt has been lubricated: start counting again from zero."""
+        self.config.lube_metres = 0.0
+        self.lube_unsaved = 0.0
+        self.lube_dismissed = False
+        self.config.save()
+        self.notify("Counting from zero again.", title="Belt lubricated")
         self._changed()
 
     # --- Resting -------------------------------------------------------------------

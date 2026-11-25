@@ -135,9 +135,9 @@ QLabel#info { background: @surface2@; border-radius: 10px; padding: 8px 12px; }
 QLabel#hint { color: @muted@; font-size: 12px; }
 
 QFrame#banner { border-radius: 10px; }
-QFrame#banner[tone="cool"] { background: @pause_soft@; border: 1px solid @pause@; }
+QFrame#banner[tone="cool"], QFrame#banner[tone="lube"] { background: @pause_soft@; border: 1px solid @pause@; }
 QFrame#banner[tone="away"] { background: @danger_soft@; border: 1px solid @danger@; }
-QFrame#banner[tone="cool"] QLabel { color: @pause@; }
+QFrame#banner[tone="cool"] QLabel, QFrame#banner[tone="lube"] QLabel { color: @pause@; }
 QFrame#banner[tone="away"] QLabel { color: @danger@; }
 QFrame#toast { background: @fg@; border-radius: 12px; }
 QFrame#toast QLabel { color: @win@; }
