@@ -506,8 +506,15 @@ class Controller:
         here = (float(s.distance_m), float(s.duration_s))
         last = self.wk_last
         if last is not None and (here[0] < last[0] or here[1] < last[1]):
-            self._finish_workout()  # The treadmill began a new session without our seeing it stop
-            last = None
+            if s.state in (State.RUNNING, State.STARTING):
+                # The treadmill began a new session without our seeing it stop. If it turns out to
+                # be the same session carrying on, the workout is taken back (see _resume_workout).
+                self._finish_workout(resumable=True)
+                last = None
+            else:
+                # A paused or stopped treadmill may report counters that have fallen back (seen
+                # after a pause) and then carry on from where it was: ignore them.
+                here = last
         if s.state == State.STOPPED:
             # The treadmill also reports "stopped" after a pause and then carries on with the
             # same counters, so a stop only ends the workout once it has lasted a while, or the

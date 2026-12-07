@@ -303,6 +303,26 @@ async def test_a_long_pause_the_session_carries_on_from_is_still_one_workout():
     assert c.view().workouts == (w,)
 
 
+async def test_counters_that_fall_back_while_paused_or_stopped_do_not_end_the_workout():
+    # Seen on the real treadmill: a short pause saved the workout, and the resume saved the whole
+    # session again, because the counters in between were lower than before.
+    c, t = await connected()
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0, incline=2, max_incline=12)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=1000, duration_ms=400_000, incline=2, max_incline=12)
+    t.feed(flags=PAUSED, distance=0, duration_ms=0)  # A pause that reports zeros
+    t.feed(flags=STOPPED, distance=0, duration_ms=0)
+    c.now += 47
+    t.feed(flags=STOPPED, distance=0, duration_ms=0)
+    assert saved() == [] and c.wk_metres == 1000
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=1000, duration_ms=400_000, incline=2, max_incline=12)
+    t.feed(flags=RUNNING, target=3000, speed=3000, distance=2000, duration_ms=800_000, incline=2, max_incline=12)
+    stop_for_good(c, t, distance=2000, duration_ms=800_000)
+
+    (w,) = saved()
+    assert w.metres == 2000 and w.seconds == 800
+    assert w.floors == pytest.approx(2000 / MILE * 2 * 5.28, abs=0.05)
+
+
 async def test_a_new_session_right_after_a_stop_is_a_separate_workout():
     c, t = await connected()
     t.feed(flags=RUNNING, target=3000, speed=3000, distance=0, duration_ms=0)
