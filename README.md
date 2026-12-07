@@ -48,8 +48,10 @@ From a clone: `uv tool install -e ".[gui]"`.
 - **Window:** live speed, time, distance, steps and calories, with the same
   controls as the terminal app. Space, ↑ ↓ and 1–9 work as shortcuts, and
   right-clicking a preset saves the current speed there.
-- **Tray icon:** shows the current speed and turns green, amber or grey with the
-  belt's state. Hover for time and distance. Click to show or hide the window;
+- **Tray icon:** while the belt runs it turns over every 3 seconds between how far
+  through the plan you are (`63%`, only during a Countdown plan), the speed (`2.5`) and
+  the incline (`↑4`, only on a treadmill that has one). It turns green, amber or grey with
+  the belt's state. Hover for time and distance. Click to show or hide the window;
   right-click for start/pause, speed ±0.1, presets, stop and quit.
 - **Closing the window** keeps it running in the tray. Quit from the tray menu,
   which pauses the belt first if it's moving.

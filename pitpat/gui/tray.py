@@ -1,8 +1,8 @@
-"""The system tray icon: live speed on the icon, status in the tooltip, and a
-menu with the usual controls."""
+"""The system tray icon: on it, in turn, how far through the plan, the speed and the
+incline; the status in the tooltip, and a menu with the usual controls."""
 import logging
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -10,9 +10,11 @@ from ..controller import STATE_LABELS, View, fmt_duration
 from ..plans import fmt_amount
 from ..protocol import State
 from .backend import Backend
-from .icons import make_icon, make_view_icon
+from .icons import icon_kind, icon_text, make_icon, make_view_icon
 
 log = logging.getLogger(__name__)
+
+ICON_FLIP_MS = 3000  # How long the tray icon shows each reading
 
 SEVERITY_ICONS = {
     "information": QSystemTrayIcon.MessageIcon.Information,
@@ -101,6 +103,10 @@ class Tray(QObject):
         self.tray.setContextMenu(menu)
 
         self._shown_icon = None
+        self.page = 0  # Which reading the icon shows while running; it turns over every few seconds
+        self.flipper = QTimer(self)
+        self.flipper.timeout.connect(self._flip)
+        self.flipper.start(ICON_FLIP_MS)
         self.update_view(view)
 
     @staticmethod
@@ -120,13 +126,20 @@ class Tray(QObject):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self.show_requested.emit()
 
+    def _flip(self) -> None:
+        self.page += 1
+        self._update_icon()
+
+    def _update_icon(self) -> None:
+        key = (icon_kind(self.view), icon_text(self.view, self.page))
+        if key != self._shown_icon:  # The status arrives every second; the icon rarely changes
+            self._shown_icon = key
+            self.tray.setIcon(make_view_icon(self.view, self.page))
+
     def update_view(self, view: View) -> None:
         self.view = view
         s = view.status
-        key = (view.conn_state, s.state if s else None, round(s.to_display(s.speed), 1) if s else None)
-        if key != self._shown_icon:  # The status arrives every second; the icon rarely changes
-            self._shown_icon = key
-            self.tray.setIcon(make_view_icon(view))
+        self._update_icon()
         self.tray.setToolTip(tooltip(view))
         self.header.setText(tooltip(view).splitlines()[1] if s is None else tooltip(view).splitlines()[0])
 

@@ -27,10 +27,26 @@ def icon_kind(view: Optional[View]) -> str:
     return {State.RUNNING: "running", State.STARTING: "starting", State.PAUSED: "paused"}.get(s.state, "stopped")
 
 
-def icon_text(view: Optional[View]) -> str:
+def icon_pages(view: View) -> list[str]:
+    """What the icon takes turns showing while the belt runs: how far through the plan, the
+    speed, and the incline. Each is left out when there's nothing to show."""
+    s = view.status
+    pages = []
+    if view.run:
+        done = view.run.fraction
+        pages.append(f"{100 if done >= 1 else min(99, int(done * 100))}%")  # 100 only once it's over
+    pages.append(f"{s.to_display(s.speed):.1f}")
+    if s.max_incline > 0:
+        pages.append(f"↑{s.incline}")
+    return pages
+
+
+def icon_text(view: Optional[View], page: int = 0) -> str:
+    """`page` picks which of the running icon's readings to show; it wraps around."""
     kind = icon_kind(view)
     if kind == "running":
-        return f"{view.status.to_display(view.status.speed):.1f}"
+        pages = icon_pages(view)
+        return pages[page % len(pages)]
     return {"starting": "…", "paused": "II", "stopped": "0", "connecting": "…"}.get(kind, "–")
 
 
@@ -59,5 +75,5 @@ def make_icon(kind: str = "offline", text: str = "PP") -> QIcon:
     return icon
 
 
-def make_view_icon(view: Optional[View]) -> QIcon:
-    return make_icon(icon_kind(view), icon_text(view))
+def make_view_icon(view: Optional[View], page: int = 0) -> QIcon:
+    return make_icon(icon_kind(view), icon_text(view, page))

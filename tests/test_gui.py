@@ -234,6 +234,42 @@ def test_icon_reflects_state_and_speed(qapp):
     assert tooltip(view_of("reconnecting")).endswith("Reconnecting to AA:BB…")
 
 
+def test_the_running_icon_takes_turns_showing_plan_progress_speed_and_incline(qapp):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    by_hand = view_of(flags=RUNNING, speed=2540, target=2500, incline=4, max_incline=12)
+    assert [icon_text(by_hand, n) for n in range(4)] == ["2.5", "↑4", "2.5", "↑4"]  # No plan: no percentage
+
+    def on_plan(fraction):
+        return replace(by_hand, run=SimpleNamespace(fraction=fraction))
+
+    assert [icon_text(on_plan(0.634), n) for n in range(4)] == ["63%", "2.5", "↑4", "63%"]
+    assert icon_text(on_plan(0.999), 0) == "99%" and icon_text(on_plan(1.0), 0) == "100%"  # Not 100 until it's over
+    flat = replace(on_plan(0.5), status=Status.parse(frame(flags=RUNNING, speed=2540, target=2500, max_incline=0)))
+    assert [icon_text(flat, n) for n in range(3)] == ["50%", "2.5", "50%"]  # A treadmill with no incline shows none
+    assert icon_text(view_of(flags=PAUSED), 1) == "II"  # Only a running belt takes turns
+    assert not make_view_icon(on_plan(0.5), 2).pixmap(16, 16).isNull()
+
+
+def test_the_tray_icon_changes_with_each_flip(make_gui, qapp):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    gui = make_gui(Config(address="AA:BB"))
+    tray = Tray(gui.backend, gui.backend.initial_view())
+    tray.flipper.stop()
+    view = replace(view_of(flags=RUNNING, speed=2540, target=2500, incline=4, max_incline=12),
+                   run=SimpleNamespace(fraction=0.4, plan=SimpleNamespace(name="Hills", total_raw=1), remaining=0.6))
+    tray.view = view
+    shown = []
+    for _ in range(3):
+        tray._update_icon()
+        shown.append(tray._shown_icon[1])
+        tray._flip()
+    assert shown == ["40%", "2.5", "↑4"]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows registry")
 def test_autostart_round_trips_through_the_run_key(monkeypatch):
     import winreg
